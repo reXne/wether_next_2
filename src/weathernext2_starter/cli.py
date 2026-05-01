@@ -7,6 +7,17 @@ import csv
 import sys
 from pathlib import Path
 
+from .mini_weathernext import (
+    MINI_VARIABLES,
+    MiniWeatherNext2,
+    MiniWeatherNextConfig,
+    TrainingConfig,
+    create_grid,
+    extract_point_forecast,
+    initial_state,
+    summarize_rows,
+    train_reproducible_mini_model,
+)
 from .queries import (
     build_bigquery_schema_sql,
     build_bigquery_sql,
@@ -118,6 +129,133 @@ def _cmd_toy_fgn(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_train_mini(args: argparse.Namespace) -> int:
+    model_config = MiniWeatherNextConfig(
+        lat_points=args.lat_points,
+        lon_points=args.lon_points,
+        step_hours=args.step_hours,
+        ridge=args.ridge,
+        seed=args.seed,
+    )
+    training_config = TrainingConfig(
+        sequences=args.sequences,
+        steps=args.steps,
+        process_noise=args.process_noise,
+        seed=args.training_seed,
+    )
+    model, _lats, _lons = train_reproducible_mini_model(
+        model_config=model_config,
+        training_config=training_config,
+    )
+    output_path = Path(args.model_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    model.save(output_path)
+    residuals = ", ".join(
+        f"{variable}={std:.6g}"
+        for variable, std in zip(MINI_VARIABLES, model.residual_std)
+    )
+    print(f"saved mini model: {output_path}")
+    print(f"residual_std: {residuals}")
+    return 0
+
+
+def _write_csv(rows: list[dict[str, float | int | str]], output: str | None) -> None:
+    if not rows:
+        return
+    fieldnames = list(rows[0].keys())
+    if output:
+        output_path = Path(output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        handle = output_path.open("w", encoding="utf-8", newline="")
+        close = True
+    else:
+        handle = sys.stdout
+        close = False
+    try:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    finally:
+        if close:
+            handle.close()
+
+
+def _cmd_forecast_mini(args: argparse.Namespace) -> int:
+    model = MiniWeatherNext2.load(args.model_path)
+    lats, lons = create_grid(model.config)
+    init = initial_state(
+        lats,
+        lons,
+        seed=args.init_seed,
+        perturbation_scale=args.init_perturbation,
+    )
+    ensemble = model.rollout(
+        init,
+        lats,
+        lons,
+        horizon_hours=args.horizon_hours,
+        members=args.members,
+        seed=args.seed,
+        stochastic=not args.deterministic,
+    )
+    rows = extract_point_forecast(
+        ensemble,
+        lats,
+        lons,
+        latitude=args.lat,
+        longitude=args.lon,
+        step_hours=model.config.step_hours,
+    )
+    if args.summary:
+        rows = summarize_rows(rows)
+    _write_csv(rows, args.output)
+    if args.output:
+        print(f"saved forecast: {args.output}")
+    return 0
+
+
+def _cmd_mini_demo(args: argparse.Namespace) -> int:
+    model_config = MiniWeatherNextConfig(
+        lat_points=args.lat_points,
+        lon_points=args.lon_points,
+        step_hours=6,
+        ridge=1e-3,
+        seed=args.seed,
+    )
+    training_config = TrainingConfig(
+        sequences=args.sequences,
+        steps=args.steps,
+        process_noise=0.03,
+        seed=args.seed + 1,
+    )
+    model, lats, lons = train_reproducible_mini_model(
+        model_config=model_config,
+        training_config=training_config,
+    )
+    init = initial_state(lats, lons, seed=args.seed + 2)
+    ensemble = model.rollout(
+        init,
+        lats,
+        lons,
+        horizon_hours=args.horizon_hours,
+        members=args.members,
+        seed=args.seed + 3,
+    )
+    rows = extract_point_forecast(
+        ensemble,
+        lats,
+        lons,
+        latitude=args.lat,
+        longitude=args.lon,
+        step_hours=model.config.step_hours,
+    )
+    rows = summarize_rows(rows) if args.summary else rows
+    _write_csv(rows, args.output)
+    if args.output:
+        print(f"saved mini demo forecast: {args.output}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="weathernext2",
@@ -181,6 +319,56 @@ def build_parser() -> argparse.ArgumentParser:
     toy.add_argument("--variable", choices=TOY_VARIABLES, default="2m_temperature")
     toy.add_argument("--output", help="CSV de salida opcional.")
     toy.set_defaults(func=_cmd_toy_fgn)
+
+    train_mini = subparsers.add_parser(
+        "train-mini",
+        help="Entrena una replica educativa MiniWeatherNext2 con datos sinteticos.",
+    )
+    train_mini.add_argument("--model-path", default="artifacts/mini_weathernext2.npz")
+    train_mini.add_argument("--lat-points", type=int, default=18)
+    train_mini.add_argument("--lon-points", type=int, default=36)
+    train_mini.add_argument("--step-hours", type=int, default=6)
+    train_mini.add_argument("--sequences", type=int, default=24)
+    train_mini.add_argument("--steps", type=int, default=10)
+    train_mini.add_argument("--ridge", type=float, default=1e-3)
+    train_mini.add_argument("--process-noise", type=float, default=0.03)
+    train_mini.add_argument("--seed", type=int, default=42)
+    train_mini.add_argument("--training-seed", type=int, default=123)
+    train_mini.set_defaults(func=_cmd_train_mini)
+
+    forecast_mini = subparsers.add_parser(
+        "forecast-mini",
+        help="Genera un forecast de ensamble con un modelo MiniWeatherNext2 entrenado.",
+    )
+    forecast_mini.add_argument("--model-path", default="artifacts/mini_weathernext2.npz")
+    forecast_mini.add_argument("--lat", type=float, required=True)
+    forecast_mini.add_argument("--lon", type=float, required=True)
+    forecast_mini.add_argument("--horizon-hours", type=int, default=72)
+    forecast_mini.add_argument("--members", type=int, default=16)
+    forecast_mini.add_argument("--seed", type=int, default=202)
+    forecast_mini.add_argument("--init-seed", type=int, default=303)
+    forecast_mini.add_argument("--init-perturbation", type=float, default=1.0)
+    forecast_mini.add_argument("--deterministic", action="store_true")
+    forecast_mini.add_argument("--summary", action="store_true")
+    forecast_mini.add_argument("--output", help="CSV de salida opcional.")
+    forecast_mini.set_defaults(func=_cmd_forecast_mini)
+
+    mini_demo = subparsers.add_parser(
+        "mini-demo",
+        help="Entrena y ejecuta la replica educativa en un solo comando.",
+    )
+    mini_demo.add_argument("--lat", type=float, default=-33.45)
+    mini_demo.add_argument("--lon", type=float, default=-70.66)
+    mini_demo.add_argument("--lat-points", type=int, default=14)
+    mini_demo.add_argument("--lon-points", type=int, default=28)
+    mini_demo.add_argument("--sequences", type=int, default=12)
+    mini_demo.add_argument("--steps", type=int, default=8)
+    mini_demo.add_argument("--horizon-hours", type=int, default=48)
+    mini_demo.add_argument("--members", type=int, default=8)
+    mini_demo.add_argument("--seed", type=int, default=77)
+    mini_demo.add_argument("--summary", action="store_true")
+    mini_demo.add_argument("--output", help="CSV de salida opcional.")
+    mini_demo.set_defaults(func=_cmd_mini_demo)
 
     return parser
 

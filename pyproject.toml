@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "weathernext2-starter"
 version = "0.1.0"
-description = "Starter kit para consumir WeatherNext 2 y entender sus ensambles probabilisticos."
+description = "Replica educativa reproducible inspirada en WeatherNext 2, mas conectores oficiales."
 readme = "README.md"
 requires-python = ">=3.9"
 authors = [{ name = "WeatherNext 2 starter contributors" }]
@@ -17,7 +17,7 @@ dependencies = [
 bigquery = ["google-cloud-bigquery>=3.25"]
 gcs = ["gcsfs>=2024.6", "xarray>=2024.6", "zarr>=2.18"]
 earthengine = ["earthengine-api>=0.1.419"]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+dev = ["ruff>=0.6"]
 
 [project.scripts]
 weathernext2 = "weathernext2_starter.cli:main"

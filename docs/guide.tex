@@ -32,9 +32,20 @@ como un paquete Python con pesos abiertos para ejecucion local general. La forma
 consumir pronosticos ya generados en BigQuery, Earth Engine o Google Cloud Storage, o solicitar
 acceso al flujo de inferencia gestionado en Vertex AI.
 
-Este repositorio implementa una capa practica para esas superficies oficiales y agrega una demo
-educativa local. La demo no debe interpretarse como WeatherNext 2 real; solo ilustra como un
-ensamble probabilistico puede producir multiples escenarios coherentes a partir de ruido funcional.
+Este repositorio esta orientado a una replica educativa y reproducible. No intenta clonar pesos ni
+la arquitectura completa de produccion, pero si implementa localmente las piezas conceptuales que
+conviene entender:
+
+\begin{itemize}
+  \item un estado meteorologico gridded en latitud-longitud,
+  \item dinamica autoregresiva cada 6 horas,
+  \item aprendizaje de marginals mediante un modelo entrenable,
+  \item forecast probabilistico con multiples miembros de ensamble,
+  \item ruido funcional de baja dimension para generar perturbaciones espacialmente coherentes.
+\end{itemize}
+
+Las interfaces oficiales de Google Cloud se mantienen en el repositorio como referencia y para
+comparacion con datos reales cuando exista acceso.
 
 \section{Datos oficiales disponibles}
 
@@ -65,12 +76,73 @@ src/weathernext2_starter/
   cli.py          # comandos de usuario
   constants.py    # metadatos oficiales y variables
   queries.py      # snippets para BigQuery, Earth Engine, GCS y Vertex
+  mini_weathernext.py # replica educativa entrenable
   toy_fgn.py      # demo probabilistica local
   metrics.py      # CRPS para evaluar ensambles
 docs/guide.tex    # esta guia
 examples/          # ejemplos listos para adaptar
 tests/             # pruebas unitarias
 \end{lstlisting}
+
+\section{Replica educativa MiniWeatherNext2}
+
+La clase \texttt{MiniWeatherNext2} implementa una version pequena y explicable. El generador
+sintetico produce trayectorias con temperatura a 2 metros, presion media a nivel del mar, viento
+10m u/v, humedad especifica y precipitacion acumulada en 6 horas. El modelo aprende un paso de
+tiempo usando regresion ridge:
+
+\[
+\Delta x_{t} = f_\theta(\phi(x_t, \lambda, \varphi)),
+\]
+
+donde \(x_t\) es el estado actual, \(\phi\) contiene features locales como valor actual,
+laplaciano, gradientes y posicion geografica, y \(f_\theta\) es una matriz de coeficientes
+entrenada por minimos cuadrados regularizados. Aunque mucho mas simple que una FGN real, esto
+permite inspeccionar los coeficientes, repetir el entrenamiento y modificar la dinamica sin cajas
+negras.
+
+\subsection{Entrenamiento reproducible}
+
+\begin{lstlisting}[language=bash]
+PYTHONPATH=src python3 -m weathernext2_starter.cli train-mini \
+  --model-path artifacts/mini_weathernext2.npz \
+  --sequences 24 \
+  --steps 10
+\end{lstlisting}
+
+El entrenamiento genera datos sinteticos con una semilla fija, ajusta el modelo y guarda un
+\texttt{.npz} con coeficientes, normalizacion de features y escala de residuales.
+
+\subsection{Forecast local de ensamble}
+
+\begin{lstlisting}[language=bash]
+PYTHONPATH=src python3 -m weathernext2_starter.cli forecast-mini \
+  --model-path artifacts/mini_weathernext2.npz \
+  --lat -33.45 \
+  --lon -70.66 \
+  --horizon-hours 72 \
+  --members 16 \
+  --summary \
+  --output examples/mini_forecast_summary.csv
+\end{lstlisting}
+
+Cada miembro usa la misma dinamica aprendida con pequenas perturbaciones de coeficientes y ruido en
+espacio funcional. En vez de sumar ruido independiente a cada celda, se muestrea un campo suave
+desde funciones seno/coseno globales. Esto produce escenarios mas coherentes: regiones completas
+suben o bajan juntas, de forma similar a la motivacion publica de las FGN.
+
+\subsection{Demo en un comando}
+
+\begin{lstlisting}[language=bash]
+PYTHONPATH=src python3 -m weathernext2_starter.cli mini-demo \
+  --summary \
+  --output examples/mini_forecast_summary.csv
+\end{lstlisting}
+
+\section{Conectores oficiales}
+
+Los comandos siguientes no ejecutan el modelo local; generan snippets para usar las superficies
+oficiales de WeatherNext 2 cuando existan credenciales y acceso.
 
 \section{Comandos principales}
 

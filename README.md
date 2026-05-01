@@ -1,20 +1,29 @@
-# WeatherNext 2 Starter
+# WeatherNext 2 Reproducible Starter
 
-Este repositorio es una implementacion practica para trabajar con WeatherNext 2 desde
-Python. No reimplementa ni extrae el modelo propietario de Google DeepMind: WeatherNext 2 se
-ofrece oficialmente como datos en BigQuery, Earth Engine y Google Cloud Storage, y como inferencia
-gestionada en Vertex AI bajo acceso permitido. Este proyecto arma la capa de uso alrededor de esas
-interfaces y agrega una demo local simplificada para entender la idea de ensambles con ruido
-funcional.
+Este repositorio apunta a una version reproducible y entendible inspirada en WeatherNext 2.
+No contiene pesos propietarios ni pretende igualar el sistema de Google DeepMind, pero si intenta
+implementar localmente las ideas centrales en una escala pequena:
+
+- estado meteorologico en grilla lat/lon,
+- dinamica autoregresiva de mediano plazo,
+- aprendizaje de marginals con una regresion entrenable,
+- ensambles probabilisticos,
+- ruido de baja dimension en espacio funcional para escenarios espacialmente coherentes.
+
+Tambien deja conectores/snippets hacia las superficies oficiales de Google Cloud para comparar o
+usar datos reales cuando tengas acceso.
 
 ## Que incluye
 
+- `MiniWeatherNext2`: replica educativa entrenable en NumPy.
+- Generador sintetico reproducible de trayectorias meteorologicas.
+- CLI para entrenar y ejecutar forecasts locales de ensamble.
 - CLI `weathernext2` para generar snippets de BigQuery, Earth Engine, GCS/Zarr y Vertex AI.
 - Especificacion local de variables, resolucion, horizonte y calendario de publicacion.
-- Demo local `toy-fgn` que genera ensambles probabilisticos pequenos sin credenciales.
+- Demo local `toy-fgn` mas simple, mantenida como introduccion.
 - Metrica CRPS para evaluar ensambles contra una observacion.
 - Guia explicativa en LaTeX: [`docs/guide.tex`](docs/guide.tex).
-- Tests unitarios para validar queries, snippets y la demo local.
+- Tests unitarios para validar el modelo educativo, queries, snippets y demos locales.
 
 ## Instalacion local
 
@@ -38,7 +47,37 @@ Tambien puedes usar los targets del `Makefile`:
 
 ```bash
 make test
-make demo
+make mini-demo
+```
+
+Entrenar una replica educativa local:
+
+```bash
+PYTHONPATH=src python3 -m weathernext2_starter.cli train-mini \
+  --model-path artifacts/mini_weathernext2.npz \
+  --sequences 24 \
+  --steps 10
+```
+
+Ejecutar un forecast de ensamble con ese modelo:
+
+```bash
+PYTHONPATH=src python3 -m weathernext2_starter.cli forecast-mini \
+  --model-path artifacts/mini_weathernext2.npz \
+  --lat -33.45 \
+  --lon -70.66 \
+  --horizon-hours 72 \
+  --members 16 \
+  --summary \
+  --output examples/mini_forecast_summary.csv
+```
+
+Entrenar y pronosticar en un solo comando:
+
+```bash
+PYTHONPATH=src python3 -m weathernext2_starter.cli mini-demo \
+  --summary \
+  --output examples/mini_forecast_summary.csv
 ```
 
 Mostrar metadatos del modelo:
@@ -97,7 +136,7 @@ PYTHONPATH=src python3 -m weathernext2_starter.cli toy-fgn \
 
 ## Limite de esta implementacion
 
-La demo local no es WeatherNext 2 real. Sirve para explicar el patron probabilistico: desde un
-estado inicial sintetico se generan multiples trayectorias coherentes usando ruido de baja
-dimension. Para producir forecasts reales necesitas acceso al dataset/modelo oficial y credenciales
-de Google Cloud.
+`MiniWeatherNext2` no es WeatherNext 2 real. Es una replica educativa: reemplaza la FGN/GNN/Graph
+Transformer de produccion por una regresion ridge interpretable y datos sinteticos. Sirve para
+leer, entrenar, modificar y entender el flujo completo sin credenciales ni hardware especializado.
+Para forecasts reales necesitas acceso al dataset/modelo oficial y credenciales de Google Cloud.

@@ -7,6 +7,7 @@ __pycache__/
 .mypy_cache/
 .venv/
 venv/
+artifacts/
 dist/
 build/
 *.egg-info/
@@ -18,3 +19,4 @@ docs/*.out
 docs/*.pdf
 examples/*.csv
 !examples/toy_forecast_sample.csv
+!examples/mini_forecast_summary_sample.csv
