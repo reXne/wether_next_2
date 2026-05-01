@@ -1,0 +1,184 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+
+\geometry{margin=2.5cm}
+\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=blue}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible
+}
+
+\title{Guia de implementacion: WeatherNext 2 Starter}
+\author{Repositorio local WeatherNext 2 Starter}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\section{Alcance}
+
+WeatherNext 2 es una familia de modelos de pronostico meteorologico de Google DeepMind y
+Google Research basada en Functional Generative Networks (FGN). El modelo real no se distribuye
+como un paquete Python con pesos abiertos para ejecucion local general. La forma oficial de uso es
+consumir pronosticos ya generados en BigQuery, Earth Engine o Google Cloud Storage, o solicitar
+acceso al flujo de inferencia gestionado en Vertex AI.
+
+Este repositorio implementa una capa practica para esas superficies oficiales y agrega una demo
+educativa local. La demo no debe interpretarse como WeatherNext 2 real; solo ilustra como un
+ensamble probabilistico puede producir multiples escenarios coherentes a partir de ruido funcional.
+
+\section{Datos oficiales disponibles}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lll}
+\toprule
+Superficie & Uso principal & Identificador \\
+\midrule
+Earth Engine & Analisis geoespacial raster & \texttt{projects/gcp-public-data-weathernext/assets/weathernext\_2\_0\_0} \\
+BigQuery & Analisis SQL masivo & \texttt{[proyecto].[dataset].weathernext\_2\_0\_0} \\
+GCS/Zarr & Acceso a arreglos N-dimensionales & \texttt{gs://weathernext/weathernext\_2\_0\_0/zarr} \\
+Vertex AI & Inferencia custom bajo EAP & WeatherNext 2 Model Garden \\
+\bottomrule
+\end{tabular}
+\caption{Interfaces oficiales que usa este starter.}
+\end{table}
+
+Segun la documentacion de Google, WeatherNext 2 publica 64 miembros de ensamble, resolucion
+espacial global de 0.25 grados, inicializaciones cada 6 horas (00, 06, 12 y 18 UTC) y horizonte
+de hasta 15 dias. Algunas variables pueden obtenerse a resolucion temporal de 1 hora mediante
+capacidades de Vertex AI.
+
+\section{Estructura del repositorio}
+
+\begin{lstlisting}
+src/weathernext2_starter/
+  cli.py          # comandos de usuario
+  constants.py    # metadatos oficiales y variables
+  queries.py      # snippets para BigQuery, Earth Engine, GCS y Vertex
+  toy_fgn.py      # demo probabilistica local
+  metrics.py      # CRPS para evaluar ensambles
+docs/guide.tex    # esta guia
+examples/          # ejemplos listos para adaptar
+tests/             # pruebas unitarias
+\end{lstlisting}
+
+\section{Comandos principales}
+
+\subsection{Metadatos}
+
+\begin{lstlisting}[language=bash]
+PYTHONPATH=src python3 -m weathernext2_starter.cli metadata
+\end{lstlisting}
+
+\subsection{Earth Engine}
+
+\begin{lstlisting}[language=bash]
+PYTHONPATH=src python3 -m weathernext2_starter.cli earthengine-snippet \
+  --start-time 2025-10-09T00:00:00Z \
+  --forecast-hour 24 \
+  --ensemble-member 8 \
+  --variable 2m_temperature
+\end{lstlisting}
+
+El resultado se pega en el Code Editor de Earth Engine despues de contar con acceso al dataset.
+
+\subsection{BigQuery}
+
+\begin{lstlisting}[language=bash]
+PYTHONPATH=src python3 -m weathernext2_starter.cli bigquery-sql \
+  --table mi-proyecto.mi_dataset.weathernext_2_0_0 \
+  --start-time 2025-10-09T00:00:00Z \
+  --forecast-hour 24 \
+  --ensemble-member 8 \
+  --variable 2m_temperature
+\end{lstlisting}
+
+Antes de ejecutar la consulta se debe solicitar acceso al dataset y suscribirse desde Analytics Hub
+al proyecto de BigQuery correspondiente.
+
+\subsection{GCS/Zarr}
+
+\begin{lstlisting}[language=bash]
+PYTHONPATH=src python3 -m weathernext2_starter.cli gcs-snippet
+\end{lstlisting}
+
+El snippet generado usa \texttt{xarray.open\_zarr}. Requiere \texttt{xarray}, \texttt{zarr},
+\texttt{gcsfs} y credenciales con acceso al bucket.
+
+\subsection{Vertex AI}
+
+\begin{lstlisting}[language=bash]
+PYTHONPATH=src python3 -m weathernext2_starter.cli vertex-config \
+  --forecast-init-time 2025-10-09T00:00:00Z \
+  --output-gcs-uri gs://mi-bucket/weathernext2/run-001 \
+  --horizon-hours 240 \
+  --num-samples 64
+\end{lstlisting}
+
+Vertex AI esta sujeto a Early Access Program, allowlisting, cuotas y costos de hardware dedicado.
+
+\section{Demo local FGN simplificada}
+
+La demo \texttt{toy-fgn} genera campos sinteticos de temperatura, presion y viento. Usa ruido de
+baja dimension proyectado sobre funciones suaves de latitud y longitud. La idea es parecida a la
+motivacion de una FGN: introducir perturbaciones coherentes en el espacio funcional en vez de
+agregar ruido independiente celda por celda.
+
+\begin{lstlisting}[language=bash]
+PYTHONPATH=src python3 -m weathernext2_starter.cli toy-fgn \
+  --lat -33.45 \
+  --lon -70.66 \
+  --forecast-hour 24 \
+  --members 16 \
+  --output examples/toy_forecast.csv
+\end{lstlisting}
+
+El CSV contiene un valor por miembro de ensamble. Con esos valores se pueden calcular percentiles,
+spread o CRPS contra una observacion.
+
+\section{CRPS}
+
+El Continuous Ranked Probability Score evalua un forecast probabilistico completo:
+
+\[
+\mathrm{CRPS}(F, y) =
+\frac{1}{M}\sum_{i=1}^{M}|x_i-y|
+- \frac{1}{2M^2}\sum_{i=1}^{M}\sum_{j=1}^{M}|x_i-x_j|.
+\]
+
+Donde \(x_i\) son los miembros del ensamble, \(M\) es el numero de miembros e \(y\) es la
+observacion. Menor CRPS indica mejor pronostico probabilistico.
+
+\section{Limitaciones y uso responsable}
+
+WeatherNext 2 es experimental en varias superficies de datos. Para decisiones de seguridad,
+proteccion civil, aviacion u operaciones criticas deben usarse avisos oficiales del servicio
+meteorologico correspondiente. La documentacion tambien advierte limitaciones de variables,
+sesgos asociados a ERA5/HRES, calidad de precipitacion y posibles artefactos espaciales.
+
+\section{Referencias}
+
+\begin{itemize}
+  \item WeatherNext 2 overview:
+    \url{https://deepmind.google/science/weathernext/}
+  \item WeatherNext developer guide:
+    \url{https://developers.google.com/weathernext}
+  \item BigQuery guide:
+    \url{https://developers.google.com/weathernext/guides/bigquery}
+  \item Earth Engine catalog:
+    \url{https://developers.google.com/earth-engine/datasets/catalog/projects_gcp-public-data-weathernext_assets_weathernext_2_0_0}
+  \item Vertex AI access:
+    \url{https://developers.google.com/weathernext/guides/access-vmg}
+\end{itemize}
+
+\end{document}

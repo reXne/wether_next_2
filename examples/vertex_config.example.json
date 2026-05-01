@@ -1,0 +1,14 @@
+{
+  "enable_hourly_prediction": false,
+  "forecast_init_time": "2025-10-09T00:00:00Z",
+  "horizon_hours": 240,
+  "interface": "Vertex AI EAP custom inference job",
+  "model": "WeatherNext 2",
+  "notes": [
+    "Only available after WeatherNext 2 EAP approval and allowlisting.",
+    "The official workflow submits a Vertex AI CustomContainerTrainingJob.",
+    "Outputs are written as Zarr files to the configured GCS bucket."
+  ],
+  "num_samples": 64,
+  "output_gcs_uri": "gs://my-bucket/weathernext2/run-001"
+}
